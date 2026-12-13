@@ -592,8 +592,11 @@ def test_replace_transfers_mates_in_active_configuration_only(scene):
     # configuration scope
     assert old.supp == {"Standard": True, "Variante": False}
     assert new.supp == {"Standard": False, "Variante": True}
-    ccp = next(c for c in sw.calls if c[0] == "CompConfigProperties5")
-    assert ccp[1:] == (0, SW_SPECIFY_CONFIGURATION, ("Variante",))
+    # the other configuration is shown briefly and the active one restored (CompConfigProperties5
+    # reported success but changed nothing on a real SolidWorks 2026)
+    shows = [c[1] for c in sw.calls if c[0] == "ShowConfiguration2"]
+    assert shows == ["Variante", "Standard"]
+    assert not any(c[0].startswith("CompConfigProperties") for c in sw.calls)
     assert base.supp == {"Standard": False, "Variante": False}
     assert forbidden(sw.calls) == []
     assert "Nichts gespeichert" in log[-1]
@@ -805,3 +808,17 @@ def test_show_component(scene):
 def test_select_by_id_name_nested(scene):
     name = sw_edit._select_by_id_name(scene["asm"], scene["sw"], "sub-1/teil-2")
     assert name == "sub-1@Baugruppe/teil-2@sub"
+
+
+def test_symmetric_mate_is_transferred(scene):
+    """Symmetric mates (type 8): entity 0 is the symmetry plane, 1 + 2 the symmetric faces
+    (order as SolidWorks 2026 reports it for Rev_actuator's planets)."""
+    asm, old = scene["asm"], scene["old"]
+    asm.add_mate("Symmetrisch2", 8, [(None, asm.planes["Ebene oben"]),
+                                     (old, old.face("top")), (old, old.face("bottom0"))])
+    res = replace_component(scene["sw"], scene["asm_path"], ["bracket_A-1"], scene["new_path"])
+    assert res.ok, res.problems
+    assert (res.mates_total, res.mates_transferred) == (5, 5)
+    sym = [m for m in asm.created_mates if m["type"] == 8]
+    assert len(sym) == 1 and len(sym[0]["entities"]) == 3
+    assert forbidden(scene["sw"].calls) == []

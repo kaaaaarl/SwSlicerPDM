@@ -74,13 +74,16 @@ ignorieren. **Nur die aktuelle Konfiguration ist betroffen.**
    `AddComponent4`; falls SolidWorks die Datei erst geladen haben will: unsichtbar mit `OpenDoc6`
    öffnen – schreibbar, bleibt als Komponente geladen, wird nie geschlossen) und `Transform2` = alte
    Transformation setzen (Lage wird geprüft).
-4. Neue Komponente **in allen anderen Konfigurationen unterdrücken**: auswählen und
-   `CompConfigProperties5(Unterdrückt, Starr, sichtbar, False, swSpecifyConfiguration, andere, False)`.
-   Danach wird der Zustand in jeder anderen Konfiguration nachgelesen; stimmt er nicht → Problemzeile.
+4. Neue Komponente **in allen anderen Konfigurationen unterdrücken** (als letzter Schritt, nach den
+   Verknüpfungen): jede andere Konfiguration kurz anzeigen (`ShowConfiguration2`), die neue
+   Komponente dort mit `SetSuppression2(0)` unterdrücken, mit `GetSuppression2` prüfen, danach die
+   ursprüngliche Konfiguration wieder anzeigen. (`CompConfigProperties5` meldete in SolidWorks 2026
+   Erfolg, änderte aber nichts – deshalb dieser Weg.) Schlägt es fehl → Problemzeile.
    Die neuen Verknüpfungen hängen an der neuen Komponente und sind deshalb dort automatisch
    unterdrückt.
-5. Verknüpfungen übertragen (nur Typen Deckungsgleich, Konzentrisch, Senkrecht, Parallel,
-   Tangential, Abstand, Winkel; genau zwei Elemente). Die Seite der alten Komponente wird auf das neue
+5. Verknüpfungen übertragen (Typen Deckungsgleich, Konzentrisch, Senkrecht, Parallel,
+   Tangential, Abstand, Winkel mit zwei Elementen; Symmetrisch mit drei Elementen – Element 0 ist die
+   Symmetrieebene und wird mit Markierung 2 gewählt, die zwei symmetrischen Elemente mit Markierung 1). Die Seite der alten Komponente wird auf das neue
    Teil abgebildet, die Gegenseite bleibt dasselbe Element:
    - **Referenzgeometrie** (Ebenen, Achsen, Punkte) **über den Namen** (`Component2.FeatureByName`),
      z. B. „Ebene vorne“;
@@ -151,7 +154,7 @@ Bricht das Ersetzen unerwartet ab (COM-Fehler), steht in `problems` „Abbruch: 
 - **Flexible Unterbaugruppen**: Verknüpfungen zu Teilen in flexiblen Unterbaugruppen werden wie
   andere übertragen, die Lösung kann aber abweichen – bitte prüfen.
 - **Hüllkomponenten (Envelope)** werden nicht ersetzt.
-- **Verknüpfungstypen**: nur die sieben Standardtypen; Grenzwert-, Breite-, Symmetrie-,
+- **Verknüpfungstypen**: die sieben Standardtypen und Symmetrisch; Grenzwert-, Breite-,
   Getriebe-, Sperr- und mechanische Verknüpfungen → Problemzeile „von Hand setzen“.
   Verknüpfungen auf den Ursprung / Skizzenpunkte werden nicht abgebildet.
 - **Verknüpfungen in Unterbaugruppen**, die die Komponente referenzieren, werden nicht gelesen
@@ -180,8 +183,9 @@ Sicher bzw. bereits im Export erprobt: `GetOpenDocumentByName`, `GetDocuments`, 
 | `ConfigurationManager.AddConfiguration2(…, Rebuild)` | 7 Parameter (ab SW 2018); neue Konfiguration wird aktiv |
 | `AddComponent5(Pfad, 0, "", False, Konfig, x, y, z)` | `ExistingConfigName` = zu verwendende Teilekonfiguration; Datei muss evtl. vorher geladen sein |
 | `Component2.Transform2` setzen | verschiebt die freie Komponente (Fallback `SetTransformAndSolve2`) |
-| `CompConfigProperties5(Supp, Solving, Visible, FeatureDetails, 3, Namen, ExcludeFromBOM)` | wirkt auf die ausgewählte Komponente in den genannten Konfigurationen; Namen als BSTR-Array (Fallback `CompConfigProperties4`) |
-| `Component2.SetSuppression2(0)` | wirkt nur auf die aktive Konfiguration (wird nachgeprüft) |
+| `ShowConfiguration2(Name)` + `SetSuppression2(0)` | neue Komponente in den anderen Konfigurationen unterdrücken (**geprüft**, SW 2026) |
+| `Component2.SetSuppression2(0)` | wirkt nur auf die aktive Konfiguration (**geprüft**, SW 2026) |
+| `IConfiguration.GetRootComponent3(True)` + `GetSuppression2` | Zustand in einer *nicht aktiven* Konfiguration lesen (**geprüft**, SW 2026) |
 | `FixComponent()` | fixiert die Auswahl (Konfigurationsumfang unklar; neue Komponente ist in den anderen Konfigurationen ohnehin unterdrückt) |
 | `Mate2.Type / Alignment / Flipped / MateEntity(i) / GetMateEntityCount()` | `MateEntity2.ReferenceComponent` / `.Reference` liefern Komponente und Fläche/Kante/Feature |
 | `Feature.IsSuppressed()` | Zustand der Verknüpfung in der aktiven Konfiguration |
@@ -198,3 +202,22 @@ Sicher bzw. bereits im Export erprobt: `GetOpenDocumentByName`, `GetDocuments`, 
 | `IsPatternInstance()`, `IsEnvelope()`, `IsFixed()`, `FeatureByName()`, `GetMates()` | Methoden von `Component2` |
 | `OpenDoc6`-Fehlerbits | 1 allgemein, 2 nicht gefunden, 1024 Dateityp, 8192 neuere Version, 65536 gleicher Name offen |
 | Auswahlname verschachtelt | `"sub-1@Baugruppe/teil-1@sub"` |
+
+
+## Praxistest (14.12.2026, SolidWorks 2026 / 34.4.1)
+
+Getestet an einer **ungespeicherten Kopie** von `Rev_actuator.SLDASM` (in einem Scratch-Ordner),
+`planet-1` ersetzt durch eine Kopie `planet_v2.SLDPRT`:
+
+- *Konfiguration hinzufügen*: `AddConfiguration2` legt „Test-Konfig“ an und aktiviert sie. ✔
+- *Ersetzen*: neues Teil an gleicher Lage eingefügt, **2/2 Verknüpfungen übertragen**
+  (Konzentrisch über Geometrie, Symmetrisch mit Symmetrieebene der Layout-Skizze). ✔
+- Konfigurationsumfang: `planet-1` nur in „Test-Konfig“ unterdrückt, `planet_v2-1` nur in
+  „Standard“ unterdrückt – durch Umschalten der Konfigurationen direkt nachgelesen. ✔
+- Danach Kopie ohne Speichern geschlossen: alle Originaldateien (Zeitstempel/Größe), die geöffneten
+  Dokumente, deren Änderungsmarkierungen und das aktive Dokument unverändert. ✔
+- `SetForegroundWindow` wird von Windows verweigert, wenn das Tool nicht selbst im Vordergrund ist
+  (nur Protokollzeile, keine Auswirkung).
+
+Bei Baugruppen mit vielen Konfigurationen dauert Schritt 4 länger (jede Konfiguration wird einmal
+angezeigt).

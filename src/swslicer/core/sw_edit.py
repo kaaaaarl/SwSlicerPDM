@@ -64,6 +64,7 @@ SW_MATE_PARALLEL = 3
 SW_MATE_TANGENT = 4
 SW_MATE_DISTANCE = 5
 SW_MATE_ANGLE = 6
+SW_MATE_SYMMETRIC = 8                   # entity 0 = symmetry plane, 1 + 2 = the symmetric entities (SW 2026)
 # (further types are not transferred: 8 symmetric, 9 cam, 10 gear, 11 width, 15 path,
 #  16 lock, 17 screw, 20 coordinate, 21 slot, 22 hinge ... - numbers only used for messages) # check
 # swMateAlign_e
@@ -103,7 +104,11 @@ MATE_NAMES = {
     SW_MATE_TANGENT: "Tangential",
     SW_MATE_DISTANCE: "Abstand",
     SW_MATE_ANGLE: "Winkel",
+    SW_MATE_SYMMETRIC: "Symmetrisch",
 }
+#: Selection marks per mate entity (in IMate2.MateEntity order) for AddMate; symmetric mates need
+#: the symmetry plane marked differently from the two symmetric entities. Tried in this order.
+MARK_SCHEMES: dict[int, list[tuple[int, ...]]] = {SW_MATE_SYMMETRIC: [(2, 1, 1), (4, 1, 1)]}
 SUPPORTED_MATES = set(MATE_NAMES)
 
 MATE_GROUP = "MateGroup"           # IFeature.GetTypeName2 of the "Mates" folder of an assembly
@@ -784,9 +789,9 @@ def _mate_value(info: _MateInfo) -> float | None:
         return float(vals[0]) if ok and vals else None
 
 
-def _select_entity(obj: Any, append: bool, sd: Any) -> bool:
+def _select_entity(obj: Any, append: bool, sd: Any, mark: int = SELECT_MARK) -> bool:
     """Faces / edges / vertices: ``IEntity.Select4``; features: ``IFeature.Select2``."""
-    for meth, args in (("Select4", (append, sd)), ("Select2", (append, SELECT_MARK))):
+    for meth, args in (("Select4", (append, sd)), ("Select2", (append, mark))):
         ok, res = _probe(obj, meth, *args)
         if ok:
             return bool(res)
@@ -819,7 +824,9 @@ def _suppression_in_configs(asm: Any, comp_name: str, configs: list[str]) -> dic
             root = call(cfg, "GetRootComponent3", True) if cfg is not None else None
             for child in as_list(call(root, "GetChildren")) if root is not None else []:
                 if _name(child) == comp_name:
-                    state = bool(call(child, "IsSuppressed"))
+                    # GetSuppression2 reports the state of *this* configuration's tree
+                    # (checked on SolidWorks 2026); 0 = swComponentSuppressed.
+                    state = call(child, "GetSuppression2") == SW_COMPONENT_SUPPRESSED
                     break
         except Exception:
             state = None
@@ -974,7 +981,6 @@ def replace_component(sw: Any, asm_path: str, component_names: list[str], new_pa
                     _probe(new, "SetTransformAndSolve2", xform)
                 if not _transform_equal(new.Transform2, xform):
                     result.problems.append(f"'{new_name}': Lage von '{n}' nicht übernommen - bitte positionieren.")
-            _suppress_in_others(asm, sw, new, new_name, others, result, log)
 
         # 2) mates
         cands = {n: _Candidates(c) for n, c in new_by_old.items()}
@@ -990,7 +996,11 @@ def replace_component(sw: Any, asm_path: str, component_names: list[str], new_pa
                     call(asm, "FixComponent")
                     log(f"{_name(new)}: fixiert (wie {n})")
 
-        # 4) old components: suppressed in the active configuration only
+        # 4) new components: suppressed in every other configuration (last, it switches configurations)
+        for n, new in new_by_old.items():
+            _suppress_in_others(asm, sw, _name(new), others, active, result, log)
+
+        # 5) old components: suppressed in the active configuration only
         for n, old in olds.items():
             if n not in new_by_old:
                 continue                       # nothing inserted -> keep the old one active
@@ -1001,7 +1011,9 @@ def replace_component(sw: Any, asm_path: str, component_names: list[str], new_pa
             suppressed_old.append(n)
             log(f"{n}: in '{active}' unterdrückt")
             after = _suppression_in_configs(asm, n, others)
-            changed = [c for c in others if after.get(c) != old_states[n].get(c)]
+            before = old_states[n]
+            changed = [c for c in others if before.get(c) is not None and after.get(c) is not None
+                       and after[c] != before[c]]
             if changed:
                 result.problems.append(f"'{n}': Unterdrückung hat sich auch in {', '.join(changed)} "
                                        "geändert - bitte prüfen.")
@@ -1026,34 +1038,81 @@ def replace_component(sw: Any, asm_path: str, component_names: list[str], new_pa
     return result
 
 
-def _suppress_in_others(asm: Any, sw: Any, new: Any, new_name: str, others: list[str],
+def _suppress_in_others(asm: Any, sw: Any, new_name: str, others: list[str], active: str,
                         result: ReplaceResult, log: Log) -> None:
-    """Suppress the new component in every configuration except the active one
-    (``CompConfigProperties5`` with ``swSpecifyConfiguration``) and verify it."""
+    """Suppress the new component in every configuration except ``active`` and verify it.
+
+    ``CompConfigProperties5`` with ``swSpecifyConfiguration`` reported success but changed nothing
+    (SolidWorks 2026, checked on a real assembly), so each other configuration is shown briefly
+    (``ShowConfiguration2``), the component suppressed there with ``SetSuppression2`` and the
+    active configuration shown again. Only the assembly being edited is affected; nothing is saved."""
     if not others:
         return
-    call(asm, "ClearSelection2", True)
-    ok = False
-    if _select_component(asm, sw, new, new_name, append=False):
-        solving = SW_COMPONENT_RIGID
-        attempts = (
-            ("CompConfigProperties5", (SW_COMPONENT_SUPPRESSED, solving, True, False,
-                                       SW_SPECIFY_CONFIGURATION, _str_array(others), False)),
-            ("CompConfigProperties4", (SW_COMPONENT_SUPPRESSED, solving, True, False,
-                                       SW_SPECIFY_CONFIGURATION, _str_array(others))),
-        )
-        for meth, args in attempts:
-            done, res = _probe(asm, meth, *args)
-            if done:
-                ok = bool(res) if res is not None else True
-                log(f"{new_name}: {meth} -> unterdrückt in {', '.join(others)}")
-                break
-    call(asm, "ClearSelection2", True)
-    states = _suppression_in_configs(asm, new_name, others)
-    bad = [c for c in others if states.get(c) is not True]
-    if not ok or bad:
-        result.problems.append(f"'{new_name}': konnte in {', '.join(bad or others)} nicht unterdrückt "
+    failed: list[str] = []
+    try:
+        for cfg in others:
+            if not call(asm, "ShowConfiguration2", cfg):
+                failed.append(cfg)
+                continue
+            comp = _top_level_component(asm, new_name)
+            if comp is None:
+                failed.append(cfg)
+                continue
+            call(comp, "SetSuppression2", SW_COMPONENT_SUPPRESSED)
+            if call(comp, "GetSuppression2") != SW_COMPONENT_SUPPRESSED:
+                failed.append(cfg)
+    finally:
+        if not call(asm, "ShowConfiguration2", active):
+            result.problems.append(f"Konfiguration '{active}' konnte nicht wieder aktiviert werden - "
+                                   "bitte in SolidWorks prüfen.")
+    if failed:
+        result.problems.append(f"'{new_name}': konnte in {', '.join(failed)} nicht unterdrückt "
                                "werden - bitte dort von Hand unterdrücken.")
+    else:
+        log(f"{new_name}: in {', '.join(others)} unterdrückt")
+
+
+def _select_and_mate(asm: Any, m: _MateInfo, targets: list[tuple[str, Any]], marks: tuple[int, ...],
+                     align: int, flip: bool, dist: float, angle: float) -> tuple[Any, Any, str]:
+    """Select ``targets`` (each with its selection mark from ``marks``) and call AddMate5
+    (AddMate3 fallback). Returns ``(result, err byref, failure text or "")``."""
+    call(asm, "ClearSelection2", True)
+    for i, (kind, obj) in enumerate(targets):
+        append = i > 0
+        mark = marks[i] if i < len(marks) else SELECT_MARK
+        sd = call(asm.SelectionManager, "CreateSelectData")
+        try:
+            sd.Mark = mark
+        except Exception:
+            pass
+        if kind == "ref":
+            new, feat, geo = obj
+            ok = _select_entity(feat, append, sd, mark)
+            if not ok:
+                sel_type = {"RefPlane": "PLANE", "RefAxis": "AXIS", "RefPoint": "DATUMPOINT",
+                            "CoordSys": "COORDSYS"}.get(geo.ftype, "PLANE")
+                ok = bool(_probe(asm.Extension, "SelectByID2",
+                                 f"{geo.name}@{_name(new)}@{_sel_doc_name(asm)}", sel_type,
+                                 0.0, 0.0, 0.0, append, mark, null_dispatch(), 0)[1])
+        else:
+            ok = _select_entity(obj, append, sd, mark)
+        if not ok:
+            call(asm, "ClearSelection2", True)
+            return None, None, "Auswahl in SolidWorks fehlgeschlagen - bitte von Hand setzen."
+
+    err = byref_int()
+    try:
+        res = call(asm, "AddMate5", m.type, align, flip, dist, dist, dist, 1.0, 1.0, angle, angle, angle,
+                   False, False, SW_MATE_WIDTH_CENTERED, err)
+    except Exception:
+        err = byref_int()
+        try:
+            res = call(asm, "AddMate3", m.type, align, flip, dist, dist, dist, 1.0, 1.0, angle, angle,
+                       angle, False, err)
+        except Exception as exc:
+            call(asm, "ClearSelection2", True)
+            return None, None, f"SolidWorks hat die Verknüpfung nicht erzeugt ({exc})."
+    return res, err, ""
 
 
 def _transfer_mate(asm: Any, m: _MateInfo, olds: dict[str, Any], new_by_old: dict[str, Any],
@@ -1063,7 +1122,8 @@ def _transfer_mate(asm: Any, m: _MateInfo, olds: dict[str, Any], new_by_old: dic
     if m.type not in SUPPORTED_MATES:
         result.problems.append(f"{label} ({tname}): dieser Typ wird nicht übertragen - bitte von Hand setzen.")
         return False
-    if len(m.entities) != 2:
+    want = 3 if m.type == SW_MATE_SYMMETRIC else 2
+    if len(m.entities) != want:
         result.problems.append(f"{label}: {len(m.entities)} Elemente - wird nicht übertragen.")
         return False
     targets: list[tuple[str, Any]] = []        # ("entity" | "ref", object or (comp, feature name, type))
@@ -1117,43 +1177,15 @@ def _transfer_mate(asm: Any, m: _MateInfo, olds: dict[str, Any], new_by_old: dic
         else:
             angle = value
 
-    call(asm, "ClearSelection2", True)
-    sd = call(asm.SelectionManager, "CreateSelectData")
-    try:
-        sd.Mark = SELECT_MARK
-    except Exception:
-        pass
-    for i, (kind, obj) in enumerate(targets):
-        append = i > 0
-        if kind == "ref":
-            new, feat, geo = obj
-            ok = _select_entity(feat, append, sd)
-            if not ok:
-                sel_type = {"RefPlane": "PLANE", "RefAxis": "AXIS", "RefPoint": "DATUMPOINT",
-                            "CoordSys": "COORDSYS"}.get(geo.ftype, "PLANE")
-                ok = bool(_probe(asm.Extension, "SelectByID2",
-                                 f"{geo.name}@{_name(new)}@{_sel_doc_name(asm)}", sel_type,
-                                 0.0, 0.0, 0.0, append, SELECT_MARK, null_dispatch(), 0)[1])
-        else:
-            ok = _select_entity(obj, append, sd)
-        if not ok:
-            call(asm, "ClearSelection2", True)
-            result.problems.append(f"{label}: Auswahl in SolidWorks fehlgeschlagen - bitte von Hand setzen.")
+    schemes = MARK_SCHEMES.get(m.type, [tuple(SELECT_MARK for _ in targets)])
+    for si, marks in enumerate(schemes):
+        res, err, failed = _select_and_mate(asm, m, targets, marks, align, flip, dist, angle)
+        if failed:
+            result.problems.append(f"{label}: {failed}")
             return False
-
-    err = byref_int()
-    try:
-        res = call(asm, "AddMate5", m.type, align, flip, dist, dist, dist, 1.0, 1.0, angle, angle, angle,
-                   False, False, SW_MATE_WIDTH_CENTERED, err)
-    except Exception:
-        err = byref_int()
-        try:
-            res = call(asm, "AddMate3", m.type, align, flip, dist, dist, dist, 1.0, 1.0, angle, angle,
-                       angle, False, err)
-        except Exception as exc:
-            call(asm, "ClearSelection2", True)
-            result.problems.append(f"{label}: SolidWorks hat die Verknüpfung nicht erzeugt ({exc}).")
-            return False
+        if out_values(res, [err])[0] is not None or si == len(schemes) - 1:
+            break
+        call(asm, "ClearSelection2", True)
     new_mate, outs = out_values(res, [err])
     call(asm, "ClearSelection2", True)
     code = outs[0]
