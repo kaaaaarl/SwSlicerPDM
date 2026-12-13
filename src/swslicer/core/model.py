@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -131,6 +131,19 @@ class Bom:
 
     def printable(self) -> list[BomItem]:
         return [i for i in self.items if i.include and i.category == PRINT and i.qty > 0]
+
+    def select(self, keys: Iterable[str]) -> list[BomItem]:
+        """Mark exactly the items with these :attr:`BomItem.key` values as ``include`` (all others
+        not) and return them (qty > 0), REGARDLESS of the category: the work edition exports
+        whatever the user ticked. The flags also end up in ``manifest.csv``."""
+        wanted = set(keys)
+        for i in self.items:
+            i.include = i.key in wanted
+        return [i for i in self.items if i.include and i.qty > 0]
+
+    def selected(self) -> list[BomItem]:
+        """The included items (qty > 0), whatever their category."""
+        return [i for i in self.items if i.include and i.qty > 0]
 
     def item(self, key: str) -> BomItem | None:
         return next((i for i in self.items if i.key == key), None)

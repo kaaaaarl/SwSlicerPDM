@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from swslicer.core.naming import DEFAULT_PATTERN as _NAMING_PATTERN
 from swslicer.core.paths import DEFAULT_OUTPUT_ROOT, expand
 
 log = logging.getLogger("swslicer.config")
@@ -28,7 +29,10 @@ log = logging.getLogger("swslicer.config")
 APP_DIR = "SwSlicerPDM"
 FILE_NAME = "config.json"
 DEFAULT_SLICER_EXE = r"C:\Program Files\AnycubicSlicerNext\AnycubicSlicerNext.exe"
-DEFAULT_NAME_PATTERN = r"^(?P<typ>[A-Za-z]{2})-(?P<pdm>\d{6})-(?P<nav>\d{6})"
+#: ``<Typ>-<PDM>-<NAV>`` file-name scheme = the tolerant pattern of :mod:`naming` (``-``, ``_`` or a
+#: blank as separator, 1-6 letters type code, matched case-insensitively).
+DEFAULT_NAME_PATTERN = _NAMING_PATTERN
+THEMES = ("hell", "dunkel")
 
 
 @dataclass
@@ -46,7 +50,17 @@ class Settings:
     pdm: dict[str, Any] = field(default_factory=dict)  # passed through untouched (see core/pdm.py)
     visible_columns: list[str] | None = None
     recent_files: list[str] = field(default_factory=list)
-    window: dict[str, Any] = field(default_factory=dict)
+    window: dict[str, Any] = field(default_factory=dict)       # UI state: geometry, log_collapsed
+    # --- UI options / state of the work edition ----------------------------------------------
+    theme: str = "hell"                                         # "hell" | "dunkel"
+    column_widths: dict[str, Any] = field(default_factory=dict)  # column key -> width in px
+    sort: dict[str, Any] = field(default_factory=dict)          # {"column": key, "order": "asc"|"desc"}
+    last_source: str = ""
+    out_dir: str = ""                                           # "" = <output_root>\<assembly stem>
+    formats: list[str] = field(default_factory=lambda: ["step", "stl"])
+    full_assembly_step: bool = False
+    outlook_subject: str = "STEP-Dateien: {baugruppe}"          # {baugruppe} = assembly file stem
+    outlook_body: str = ""
 
     # not stored: where the settings came from / go to, and keys this version does not know
     path: Path | None = field(default=None, compare=False, repr=False)

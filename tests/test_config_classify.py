@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from swslicer.__main__ import main
-from swslicer.core import config
+from swslicer.core import config, naming
 from swslicer.core.classify import is_print, material_is_print, parse_name, type_of
 from swslicer.core.config import Settings
 
@@ -28,7 +28,7 @@ def test_first_run_creates_defaults(tmp_path, monkeypatch):
     assert data["mesh_linear_mm"] == 0.01 and data["mesh_angular_deg"] == 5.0
     assert data["pdm"] == {} and data["visible_columns"] is None and data["recent_files"] == []
     assert data["window"] == {} and data["forbidden_output_roots"] == []
-    assert data["name_pattern"] == r"^(?P<typ>[A-Za-z]{2})-(?P<pdm>\d{6})-(?P<nav>\d{6})"
+    assert data["name_pattern"] == naming.DEFAULT_PATTERN        # one tolerant pattern (naming.py)
 
 
 def test_save_preserves_unknown_keys_and_pdm(tmp_path):
@@ -95,9 +95,9 @@ def test_settings_paths(tmp_path, monkeypatch):
     assert s.forbidden_roots(r"C:\PDM") == [str(tmp_path / "Vault"), r"C:\PDM"]
 
 
-def test_main_placeholder(tmp_path, capsys):
-    assert main(["--config", str(tmp_path / "c.json")]) == 0
-    assert "UI not built yet" in capsys.readouterr().out and (tmp_path / "c.json").exists()
+def test_main_starts_and_quits(tmp_path, qapp):
+    assert main(["--config", str(tmp_path / "c.json"), "--quit-after", "50"]) == 0
+    assert (tmp_path / "c.json").exists()
 
 
 # --- classify -----------------------------------------------------------------------------------

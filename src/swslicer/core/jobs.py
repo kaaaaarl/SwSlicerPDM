@@ -122,6 +122,17 @@ def export(bom: Bom, items: list[BomItem], opts: ExportOptions, backend: Backend
     return result
 
 
+def export_checked(bom: Bom, keys: Iterable[str], opts: ExportOptions, backend: Backend,
+                   forbidden_roots: Iterable[str | None] = ()) -> ExportResult:
+    """Export the items the user ticked (``keys`` = :attr:`BomItem.key`), whatever their category
+    (work edition: print parts are only ticked by default). Raises ``ValueError`` when nothing
+    is ticked."""
+    items = bom.select(keys)
+    if not items:
+        raise ValueError("Keine Teile markiert")
+    return export(bom, items, opts, backend, forbidden_roots)
+
+
 def open_in_slicer(result: ExportResult, prefer: str, backend: Backend) -> list[str]:
     """Open the exported files (``prefer`` format first) in a new slicer window."""
     files = result.files_for(prefer) or result.files_for(STL if prefer == STEP else STEP)

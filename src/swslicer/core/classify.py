@@ -11,6 +11,7 @@ import logging
 import re
 from functools import lru_cache
 
+from swslicer.core import naming
 from swslicer.core.config import DEFAULT_NAME_PATTERN, Settings
 from swslicer.core.model import HARDWARE, PRINT, BomItem
 
@@ -20,21 +21,25 @@ DUMMY = "Dummy"
 
 
 @lru_cache(maxsize=16)
-def _compile(pattern: str) -> re.Pattern[str]:
+def _valid_pattern(pattern: str) -> str:
+    """``pattern`` if it compiles, else (logged once) the default pattern."""
     try:
-        return re.compile(pattern)
+        re.compile(pattern)
+        return pattern
     except re.error as exc:
         log.error("name_pattern %r is not a valid regex (%s); using the default", pattern, exc)
-        return re.compile(DEFAULT_NAME_PATTERN)
+        return DEFAULT_NAME_PATTERN
 
 
 def parse_name(name: str, settings: Settings | None = None) -> dict[str, str] | None:
-    """Named groups (``typ``, ``pdm``, ``nav``) of ``name_pattern`` matched at the start of ``name``."""
+    """``{"typ", "pdm", "nav"}`` of the file name (``naming.parse_name`` with ``name_pattern``;
+    the type code is upper-cased). ``None`` when the name does not follow the scheme."""
     s = settings or Settings()
-    m = _compile(s.name_pattern).match(name or "")
-    if m is None:
+    parts = naming.parse_name(name or "", _valid_pattern(s.name_pattern or DEFAULT_NAME_PATTERN))
+    if parts is None:
         return None
-    return {k: v for k, v in m.groupdict().items() if v is not None}
+    out = {"typ": parts.typ, "pdm": parts.pdm_nummer, "nav": parts.nav_nummer}
+    return {k: v for k, v in out.items() if v}
 
 
 def is_dummy(name: str, settings: Settings | None = None) -> bool:
@@ -94,8 +99,9 @@ def classify(item: BomItem, settings: Settings | None = None) -> tuple[str, str]
 def apply_rules(items: list[BomItem], settings: Settings | None = None) -> None:
     """Set ``typ``, ``pdm_number``, ``nav_number``, ``category`` and ``reason`` in place.
 
-    ``include`` is left as it is (default True for parts): the UI shows the checkbox, the export
-    takes the included *print* items (:meth:`Bom.printable`)."""
+    ``include`` is left as it is (default True for parts). The work edition exports whatever the
+    user ticked, regardless of the category (:meth:`Bom.select`); the category only decides the
+    default tick (print parts) and the "Druck" filter."""
     for it in items:
         groups = parse_name(it.name, settings) or {}
         it.typ = type_of(it.name, settings)
