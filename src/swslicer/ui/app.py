@@ -57,6 +57,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.demo:
         from swslicer.ui.demo import SOURCE, DemoServices
+        if not args.config:
+            # Demo data must not end up in the user's real settings (recent files, last source).
+            import tempfile
+            settings.path = Path(tempfile.gettempdir()) / "swslicer_demo_config.json"
         win = MainWindow(settings, DemoServices(settings))
         source = args.source or SOURCE
     else:
