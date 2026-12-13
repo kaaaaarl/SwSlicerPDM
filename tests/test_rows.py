@@ -120,3 +120,16 @@ def test_select_exports_checked_items_regardless_of_category(monkeypatch):
     assert seen["items"] == [b]
     with pytest.raises(ValueError):
         jobs.export_checked(bom, [], ExportOptions("C:/out"), jobs.Backend(connect=lambda: None))
+
+
+def test_layout_and_library_parts_are_never_druck():
+    s = Settings()
+    plain = R.build_row(BomNode(kind=PART, name="Kamerahalter", path=r"D:\3D\Kamerahalter.SLDPRT"), s)
+    layout = R.build_row(BomNode(kind=PART, name="Layout", path=r"D:\3D\Layout.SLDPRT",
+                                 notes=["no solid body"]), s)
+    toolbox = R.build_row(BomNode(kind=PART, name="DIN 912 M3 x 16",
+                                  path=r"C:\SOLIDWORKS Data\CopiedParts\DIN 912 M3 x 16.SLDPRT"), s)
+    assert plain.druck and not layout.druck and not toolbox.druck
+    assert any("Volumenkörper" in w for w in layout.warnings)
+    s.non_print_path_markers = []
+    assert R.build_row(BomNode(kind=PART, name="x", path=r"C:\SOLIDWORKS Data\x.SLDPRT"), s).druck

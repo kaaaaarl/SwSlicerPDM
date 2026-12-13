@@ -64,7 +64,7 @@ def scan(path: str, backend: Backend, settings: Settings | None = None, config: 
     with com_apartment():
         sw = backend.client()
         try:
-            backend.log(f"SolidWorks {sw.revision()}: reading {Path(path).name}"
+            backend.log(f"SolidWorks {sw.revision()}: lese {Path(path).name}"
                         + (f" [{config}]" if config else ""))
             bom = sw.read_bom(path, config)
         finally:
@@ -72,11 +72,12 @@ def scan(path: str, backend: Backend, settings: Settings | None = None, config: 
     apply_rules(bom.items, settings)
     bom.items.sort(key=lambda i: (i.category != PRINT, i.name.lower(), i.config))
     n_print = sum(1 for i in bom.items if i.category == PRINT)
-    backend.log(f"{len(bom.items)} unique parts, {n_print} to print, {len(bom.skipped)} components skipped")
+    backend.log(f"{len(bom.items)} verschiedene Teile, {n_print} zum Drucken, "
+                f"{len(bom.skipped)} Komponenten übersprungen")
     for s in bom.skipped:
-        backend.log("  skipped " + s)
+        backend.log("  übersprungen: " + s)
     for w in bom.warnings:
-        backend.log("  WARNING " + w)
+        backend.log("  WARNUNG " + w)
     return bom
 
 
@@ -118,7 +119,7 @@ def export(bom: Bom, items: list[BomItem], opts: ExportOptions, backend: Backend
             sw.close_own()
     if not result.cancelled:
         write_manifest(bom, result)
-        backend.log(f"manifest: {result.manifest}")
+        backend.log(f"manifest.csv geschrieben: {result.manifest}")
     return result
 
 
@@ -137,7 +138,7 @@ def open_in_slicer(result: ExportResult, prefer: str, backend: Backend) -> list[
     """Open the exported files (``prefer`` format first) in a new slicer window."""
     files = result.files_for(prefer) or result.files_for(STL if prefer == STEP else STEP)
     if not files:
-        raise RuntimeError("no exported files to open")
+        raise RuntimeError("keine exportierten Dateien zum Öffnen")
     slicer.open_in_slicer(files, backend.slicer_exe, popen=backend.popen)
-    backend.log(f"opened {len(files)} files in a new slicer window (set the quantities there)")
+    backend.log(f"{len(files)} Dateien in einem neuen Slicer-Fenster geöffnet (Stückzahlen dort einstellen)")
     return files

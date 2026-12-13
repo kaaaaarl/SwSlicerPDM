@@ -39,15 +39,15 @@ def open_in_slicer(files: list[str], exe: str = "",
                    popen: Callable[..., Any] = subprocess.Popen) -> Any:
     """Start a new slicer window that loads ``files`` (STEP, STL, 3MF ...), detached."""
     if not files:
-        raise ValueError("no files to open")
+        raise ValueError("keine Dateien zum Öffnen")
     exe = find_exe(exe)
     if not exe:
-        raise FileNotFoundError("Anycubic Slicer Next not found (set 'slicer_exe' in the settings)")
+        raise FileNotFoundError("Anycubic Slicer Next nicht gefunden ('slicer_exe' in den Einstellungen setzen)")
     missing = [f for f in files if not Path(f).is_file()]
     if missing:
-        raise FileNotFoundError(f"missing: {missing[0]}")
+        raise FileNotFoundError(f"Datei fehlt: {missing[0]}")
     cmd = [exe, *files]
     if len(subprocess.list2cmdline(cmd)) > MAX_CMDLINE:
-        raise ValueError(f"too many files for one slicer window ({len(files)}); select fewer parts")
+        raise ValueError(f"zu viele Dateien für ein Slicer-Fenster ({len(files)}); bitte weniger Teile auswählen")
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     return popen(cmd, cwd=str(Path(files[0]).parent), creationflags=flags, close_fds=True)

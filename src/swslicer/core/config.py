@@ -42,6 +42,10 @@ class Settings:
     forbidden_output_roots: list[str] = field(default_factory=list)
     type_codes: list[str] = field(default_factory=lambda: ["BG", "ME", "MK", "EE", "EK", "OE", "OK", "MN"])
     dummy_markers: list[str] = field(default_factory=lambda: ["dummy"])
+    #: Path substrings (case-insensitive) of library parts that are never printed (Toolbox,
+    #: Design Library); such parts never count as "Druck".
+    non_print_path_markers: list[str] = field(default_factory=lambda: [
+        "\\solidworks data\\", "\\toolbox\\", "\\copiedparts\\", "\\design library\\"])
     print_materials: list[str] = field(default_factory=lambda: [
         "PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC", "CPE", "HIPS"])
     name_pattern: str = DEFAULT_NAME_PATTERN

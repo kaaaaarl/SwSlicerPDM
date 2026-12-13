@@ -53,8 +53,9 @@ def ensure_outside(out_dir: str, roots: Iterable[str | None]) -> None:
     for root in roots:
         if root and str(root).strip() and is_inside(out_dir, str(root)):
             raise ForbiddenOutputError(
-                f"Export folder {out_dir} is inside the protected folder {root} (PDM vault / "
-                "forbidden output root). Choose a folder outside the vault - nothing was written.")
+                f"Exportordner {out_dir} liegt im geschützten Ordner {root} (PDM-Tresor / "
+                "gesperrter Ausgabeordner). Bitte einen Ordner außerhalb des Tresors wählen – "
+                "es wurde nichts geschrieben.")
 
 
 def snapshot(files: Iterable[str]) -> dict[str, tuple[int, int]]:

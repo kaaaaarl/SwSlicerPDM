@@ -25,7 +25,7 @@ def manifest_rows(bom: Bom, result: ExportResult) -> list[dict[str, str]]:
         if ef is not None:
             notes += ef.notes
         elif item.category != HARDWARE and not item.include:
-            notes.append("not selected for export")
+            notes.append("nicht zum Export ausgewählt")
         rows.append({
             "part_file": item.path,
             "configuration": item.config,
@@ -40,9 +40,9 @@ def manifest_rows(bom: Bom, result: ExportResult) -> list[dict[str, str]]:
             "material": item.material,
         })
     if result.assembly_step:
-        rows.append({"part_file": f"(assembly) {Path(bom.source).name}", "configuration": bom.config,
+        rows.append({"part_file": f"(Baugruppe) {Path(bom.source).name}", "configuration": bom.config,
                      "quantity": "1", "category": REFERENCE, "step_file": result.assembly_step,
-                     "notes": "full assembly copy export", "stl_file": "",
+                     "notes": "Kopie-Export der ganzen Baugruppe", "stl_file": "",
                      "typ": "", "pdm_number": "", "nav_number": "", "material": ""})
     return rows
 

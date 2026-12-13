@@ -135,9 +135,9 @@ class SolidWorksClient:
         finally:
             call(self.sw, "DocumentVisible", was_visible, dtype)
         if doc is None:
-            raise RuntimeError(f"SolidWorks could not open {path} (error {err.value})")
+            raise RuntimeError(f"SolidWorks konnte {path} nicht öffnen (Fehler {err.value})")
         self._opened.append(doc)
-        self.log(f"opened read-only (hidden): {Path(path).name}")
+        self.log(f"schreibgeschützt (unsichtbar) geöffnet: {Path(path).name}")
         return doc, True
 
     def close_own(self) -> None:
@@ -147,9 +147,9 @@ class SolidWorksClient:
             try:
                 title = call(doc, "GetTitle")
                 call(self.sw, "CloseDoc", title)
-                self.log(f"closed (opened by this tool): {title}")
+                self.log(f"geschlossen (vom Tool geöffnet): {title}")
             except Exception as exc:  # already closed by the user
-                self.log(f"close skipped: {exc}")
+                self.log(f"Schließen übersprungen: {exc}")
 
     @staticmethod
     def active_config(doc: Any) -> str:
@@ -180,7 +180,7 @@ class SolidWorksClient:
             try:
                 mgr = call(ext, "CustomPropertyManager", cfg)
             except Exception as exc:
-                self.log(f"custom properties ({cfg or 'file'}) not readable: {exc}")
+                self.log(f"benutzerdefinierte Eigenschaften ({cfg or 'Datei'}) nicht lesbar: {exc}")
                 continue
             if mgr is None:
                 continue
@@ -236,7 +236,7 @@ class SolidWorksClient:
         cfg = call(doc, "GetConfigurationByName", config)
         if cfg is None:
             names = ", ".join(str(n) for n in as_list(call(doc, "GetConfigurationNames")))
-            raise ValueError(f"configuration {config!r} not found (available: {names})")
+            raise ValueError(f"Konfiguration {config!r} nicht gefunden (vorhanden: {names})")
         return cfg
 
     # --- BOM ---------------------------------------------------------------------------------
@@ -267,10 +267,10 @@ class SolidWorksClient:
                        props=self.read_properties(doc, cfg_name, is_part=False))
         bom.tree = tree
         if root is None:
-            msg = (f"SolidWorks returned no component tree for configuration {cfg_name!r}"
-                   + ("" if cfg_name == active else " (not the active configuration)"))
+            msg = (f"SolidWorks lieferte keinen Komponentenbaum für Konfiguration {cfg_name!r}"
+                   + ("" if cfg_name == active else " (nicht die aktive Konfiguration)"))
             bom.warnings.append(msg)
-            self.log("WARNING " + msg)
+            self.log("WARNUNG " + msg)
             return bom
         items: dict[str, BomItem] = {}
         children = as_list(call(root, "GetChildren"))
@@ -328,10 +328,10 @@ class SolidWorksClient:
         except Cancelled:
             raise
         except Exception as exc:
-            msg = f"feature-tree folders of {where} not readable ({exc}); showing the plain component tree"
+            msg = f"Ordner im FeatureManager-Baum von {where} nicht lesbar ({exc}); zeige den einfachen Komponentenbaum"
             if msg not in bom.warnings:
                 bom.warnings.append(msg)
-                self.log("WARNING " + msg)
+                self.log("WARNUNG " + msg)
             return {}
         parent_of: dict[str, str] = {}
         for name, _comps, subs in folders:
@@ -382,17 +382,17 @@ class SolidWorksClient:
         node = BomNode(kind=ASSEMBLY if is_asm else PART, name=Path(cpath).stem, path=cpath,
                        config=conf, instances=[name])
         if call(comp, "IsSuppressed"):
-            bom.skipped.append(f"suppressed: {name} ({fname})")
+            bom.skipped.append(f"unterdrückt: {name} ({fname})")
             node.suppressed = True
             node.notes.append("suppressed")
             return node
         if comp.ExcludeFromBOM:
-            bom.skipped.append(f"excluded from BOM: {name} ({fname})")
+            bom.skipped.append(f"aus der Stückliste ausgeschlossen: {name} ({fname})")
             node.excluded = True
             node.notes.append("excluded from BOM")
             return node
         if call(comp, "IsEnvelope"):
-            bom.skipped.append(f"envelope: {name} ({fname})")
+            bom.skipped.append(f"Hüllkörper: {name} ({fname})")
             node.excluded = True
             node.notes.append("envelope")
             return node
@@ -415,6 +415,8 @@ class SolidWorksClient:
             if call(comp, "GetSuppression2") in SUPPRESSION_LIGHTWEIGHT:
                 item.notes.append("lightweight")
             item.solid_bodies = self._solid_bodies(comp)
+            if item.solid_bodies == 0:
+                item.notes.append("no solid body")
             part_doc = self._component_doc(comp, cpath)
             if part_doc is not None:
                 item.props = self.read_properties(part_doc, conf, is_part=True)
@@ -457,7 +459,8 @@ class SolidWorksClient:
         ok = call(doc.Extension, "SaveAs3", out_path, SAVEAS_CURRENT_VERSION,
                   SAVEAS_COPY | SAVEAS_SILENT, null_dispatch(), null_dispatch(), err, warn)
         if not ok or not Path(out_path).exists():
-            raise RuntimeError(f"SaveAs3 failed for {Path(out_path).name} (error {err.value}, warning {warn.value})")
+            raise RuntimeError(f"SaveAs3 fehlgeschlagen für {Path(out_path).name} "
+                               f"(Fehler {err.value}, Warnung {warn.value})")
 
     def export(self, bom: Bom, items: list[BomItem], opts: ExportOptions,
                progress: Progress | None = None) -> ExportResult:
@@ -476,7 +479,7 @@ class SolidWorksClient:
         names = export_names(items)
         want_step, want_stl = STEP in opts.formats, STL in opts.formats
         old_ap = call(self.sw, "GetUserPreferenceIntegerValue", PREF_STEP_AP)
-        self.log(f"STEP AP preference before: {old_ap}")
+        self.log(f"STEP-AP-Einstellung vorher: {old_ap}")
         total = len(items) + (1 if opts.full_assembly_step and bom.is_assembly else 0)
         try:
             call(self.sw, "SetUserPreferenceIntegerValue", PREF_STEP_AP, 214)
@@ -490,15 +493,15 @@ class SolidWorksClient:
                     doc, _ = self.get_doc(item.path, item.config)
                 except Exception as exc:
                     ef.ok = False
-                    ef.notes.append(f"not exported: {exc}")
-                    self.log(f"FAIL {item.name}: {exc}")
+                    ef.notes.append(f"nicht exportiert: {exc}")
+                    self.log(f"FEHLER {item.name}: {exc}")
                     continue
                 active = self.active_config(doc)
                 if item.config and active != item.config:
                     ef.ok = False
-                    ef.notes.append(f"not exported: open part shows configuration '{active}', "
-                                    f"assembly uses '{item.config}' (the tool never switches it)")
-                    self.log(f"SKIP {item.name}: active configuration {active!r} != {item.config!r}")
+                    ef.notes.append(f"nicht exportiert: das geöffnete Teil zeigt Konfiguration '{active}', "
+                                    f"die Baugruppe verwendet '{item.config}' (das Tool schaltet sie nie um)")
+                    self.log(f"ÜBERSPRUNGEN {item.name}: aktive Konfiguration {active!r} != {item.config!r}")
                     continue
                 dirty_before = bool(call(doc, "GetSaveFlag"))
                 step = out / f"{stem}.step"
@@ -506,25 +509,27 @@ class SolidWorksClient:
                     self.save_copy(doc, str(step))
                     if want_step:
                         ef.step_file = step.name
-                        self.log(f"exported {step.name}")
+                        self.log(f"exportiert: {step.name}")
                     if want_stl:
                         self._check_cancel()
                         stl = out / f"{stem}.stl"
                         self.mesher(str(step), str(stl))
                         ef.stl_file = stl.name
-                        self.log(f"exported {stl.name}")
+                        self.log(f"exportiert: {stl.name}")
                 except Cancelled:
                     raise
                 except Exception as exc:
                     ef.ok = False
                     ef.notes.append(str(exc))
-                    self.log(f"FAIL {stem}: {exc}")
+                    self.log(f"FEHLER {stem}: {exc}")
                 finally:
                     if not want_step and step.exists():
                         step.unlink()
                 if bool(call(doc, "GetSaveFlag")) != dirty_before:
-                    ef.notes.append("SolidWorks marked the document modified during export (not saved)")
-                    self.log(f"WARNING {item.name}: modified flag changed during export (nothing saved)")
+                    ef.notes.append("SolidWorks hat das Dokument beim Export als geändert markiert "
+                                    "(nicht gespeichert)")
+                    self.log(f"WARNUNG {item.name}: Änderungsmarkierung hat sich beim Export geändert "
+                             "(nichts gespeichert)")
             if opts.full_assembly_step and bom.is_assembly:
                 self._check_cancel()
                 fname = f"{Path(bom.source).stem}_full.step"
@@ -532,26 +537,26 @@ class SolidWorksClient:
                 doc, _ = self.get_doc(bom.source)
                 active = self.active_config(doc)
                 if bom.config and active != bom.config:
-                    msg = (f"full assembly STEP not exported: the assembly shows configuration '{active}', "
-                           f"the BOM was read for '{bom.config}' (the tool never switches it)")
+                    msg = (f"STEP der ganzen Baugruppe nicht exportiert: die Baugruppe zeigt Konfiguration '{active}', "
+                           f"die Stückliste wurde für '{bom.config}' gelesen (das Tool schaltet sie nie um)")
                     result.warnings.append(msg)
-                    self.log("SKIP " + msg)
+                    self.log("ÜBERSPRUNGEN " + msg)
                 else:
                     self.save_copy(doc, str(out / fname))
                     result.assembly_step = fname
-                    self.log(f"exported {fname}")
-            progress(total, total, "export finished")
+                    self.log(f"exportiert: {fname}")
+            progress(total, total, "Export abgeschlossen")
         except Cancelled:
             result.cancelled = True
-            self.log("export cancelled")
+            self.log("Export abgebrochen")
         finally:
             call(self.sw, "SetUserPreferenceIntegerValue", PREF_STEP_AP, int(old_ap))
-            self.log(f"STEP AP preference restored: {call(self.sw, 'GetUserPreferenceIntegerValue', PREF_STEP_AP)}")
+            self.log(f"STEP-AP-Einstellung wiederhergestellt: {call(self.sw, 'GetUserPreferenceIntegerValue', PREF_STEP_AP)}")
             result.source_changed = changed(before, snapshot(sources))
             for p in result.source_changed:
-                msg = f"source file changed during the export (LastWriteTime/size): {p}"
+                msg = f"Quelldatei während des Exports geändert (LastWriteTime/Größe): {p}"
                 result.warnings.append(msg)
-                self.log("WARNING " + msg)
+                self.log("WARNUNG " + msg)
         return result
 
 

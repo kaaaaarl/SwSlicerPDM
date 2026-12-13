@@ -70,6 +70,7 @@ NOTE_DE: dict[str, str] = {
     "file missing on disk": "Datei fehlt auf der Festplatte",
     "virtual component (stored inside the assembly)": "virtuelle Komponente (in der Baugruppe gespeichert)",
     "properties not read (document not loaded)": "Eigenschaften nicht gelesen (Dokument nicht geladen)",
+    "no solid body": "kein Volumenkörper (Layout/Skizze) – nicht druckbar",
 }
 
 
@@ -176,8 +177,16 @@ def build_row(node: BomNode, settings: Settings | None = None, info: Any = None,
         values["status"] = str(getattr(info, "state", "") or "")
         values["ausgecheckt"] = str(getattr(info, "checked_out_by", "") or "")
         row.warnings += [str(e) for e in (getattr(info, "errors", None) or []) if e]
-    row.druck = node.kind == PART and classify.is_print(values["material"], typ, s)
+    row.druck = (node.kind == PART and classify.is_print(values["material"], typ, s)
+                 and "no solid body" not in node.notes and not is_library_part(node.path, s))
     return row
+
+
+def is_library_part(path: str, settings: Settings | None = None) -> bool:
+    """True for Toolbox / Design-Library parts (``non_print_path_markers``), which are never printed."""
+    s = settings or Settings()
+    norm = (path or "").replace("/", "\\").lower()
+    return any(m and m.lower() in norm for m in getattr(s, "non_print_path_markers", []))
 
 
 def matches(row: Row, chip: str, settings: Settings | None = None) -> bool:

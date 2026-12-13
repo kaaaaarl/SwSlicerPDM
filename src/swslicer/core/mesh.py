@@ -25,14 +25,14 @@ def step_to_stl(step: str, stl: str, linear: float = LINEAR_DEFLECTION_MM,
 
     reader = STEPControl_Reader()
     if reader.ReadFile(str(step)) != IFSelect_RetDone:
-        raise RuntimeError(f"cannot read {Path(step).name}")
+        raise RuntimeError(f"{Path(step).name} nicht lesbar")
     reader.TransferRoots()
     shape = reader.OneShape()
     if shape is None or shape.IsNull():
-        raise RuntimeError(f"no geometry in {Path(step).name}")
+        raise RuntimeError(f"keine Geometrie in {Path(step).name}")
     BRepMesh_IncrementalMesh(shape, linear, False, math.radians(angular_deg), True)
     writer = StlAPI_Writer()
     writer.SetASCIIMode(False)
     if not writer.Write(shape, str(stl)) or not Path(stl).exists():
-        raise RuntimeError(f"STL export failed for {Path(step).name}")
+        raise RuntimeError(f"STL-Export fehlgeschlagen für {Path(step).name}")
     return str(stl)

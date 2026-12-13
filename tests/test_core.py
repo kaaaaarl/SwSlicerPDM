@@ -384,7 +384,7 @@ def test_read_bom_counts_and_skips(project):
     assert by["carrier - planet spacer"].qty == 3     # 2 inside sub-assembly instances + 1 top level
     assert "sub" not in by                            # sub-assemblies are expanded, not listed
     assert by["M3 Hexnut"].qty == 6
-    assert len(bom.skipped) == 3 and any(s.startswith("envelope") for s in bom.skipped)
+    assert len(bom.skipped) == 3 and any(s.startswith("Hüllkörper") for s in bom.skipped)
     assert bom.config == "Standard" and bom.active_config == "Standard"
     assert not bom.warnings
     assert not (sw.calls.names() & FORBIDDEN)
@@ -452,7 +452,7 @@ def test_folder_walk_failure_falls_back_to_plain_tree(project):
     bom = SolidWorksClient(sw, log=logs.append).read_bom(P["asm"])
     assert not any(c.kind == FOLDER for c in bom.tree.children)
     assert {c.name for c in bom.tree.children} >= {"planet", "M3 Hexnut", "sub"}
-    assert any("plain component tree" in w for w in bom.warnings) and any("WARNING" in m for m in logs)
+    assert any("einfachen Komponentenbaum" in w for w in bom.warnings) and any("WARNUNG" in m for m in logs)
     assert {i.name: i.qty for i in bom.items}["planet"] == 3   # the flat list is unaffected
 
 
@@ -467,7 +467,7 @@ def test_read_non_active_configuration_never_switches(project):
     assert asm._active == "Standard"
     switching = {n for n in sw.calls.names() if n.startswith(("ShowConfiguration", "ActivateDoc"))}
     assert not switching and not (sw.calls.names() & FORBIDDEN)
-    with pytest.raises(ValueError, match="not found"):
+    with pytest.raises(ValueError, match="nicht gefunden"):
         SolidWorksClient(sw).read_bom(P["asm"], "Nope")
 
 
@@ -556,7 +556,7 @@ def test_export_reports_changed_source(project, tmp_path):
         return fake_mesher(step, stl)
 
     res = SolidWorksClient(sw, mesher=touching_mesher).export(bom, [planet], ExportOptions(str(tmp_path / "o"), (STL,)))
-    assert res.source_changed == [P["planet"]] and "source file changed" in res.warnings[0]
+    assert res.source_changed == [P["planet"]] and "Quelldatei während des Exports geändert" in res.warnings[0]
 
 
 def test_export_skips_part_with_other_active_configuration(project, tmp_path):
@@ -565,7 +565,7 @@ def test_export_skips_part_with_other_active_configuration(project, tmp_path):
     bom = SolidWorksClient(sw).read_bom(P["asm"])
     planet = next(i for i in bom.items if i.name == "planet")
     res = SolidWorksClient(sw).export(bom, [planet], ExportOptions(str(tmp_path / "o"), (STEP,)))
-    assert not res.files[0].ok and "never switches" in res.files[0].notes[0]
+    assert not res.files[0].ok and "schaltet sie nie um" in res.files[0].notes[0]
     assert not [c for c in sw.calls if c[0] == "SaveAs3"]
     assert not (sw.calls.names() & FORBIDDEN)
 
@@ -574,7 +574,7 @@ def test_full_assembly_step_skipped_for_non_active_configuration(project, tmp_pa
     sw, P, _m, _t = project
     bom = SolidWorksClient(sw).read_bom(P["asm"], "Lang")
     res = SolidWorksClient(sw).export(bom, [], ExportOptions(str(tmp_path / "o"), (STEP,), True))
-    assert res.assembly_step == "" and "never switches" in res.warnings[0]
+    assert res.assembly_step == "" and "schaltet sie nie um" in res.warnings[0]
     assert not [c for c in sw.calls if c[0] == "SaveAs3"]
 
 
@@ -605,7 +605,7 @@ def test_export_into_vault_raises_and_writes_nothing(project, sub):
     sw.calls.clear()
     before = sorted(str(p) for p in vault.rglob("*"))
     out = vault / sub if sub else vault
-    with pytest.raises(ForbiddenOutputError, match="outside the vault"):
+    with pytest.raises(ForbiddenOutputError, match="außerhalb des Tresors"):
         jobs.export(bom, bom.items, ExportOptions(str(out), (STEP,)),
                     jobs.Backend(connect=lambda: sw), forbidden_roots=[str(vault).upper()])
     assert sorted(str(p) for p in vault.rglob("*")) == before
