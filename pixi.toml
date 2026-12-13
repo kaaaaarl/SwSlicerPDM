@@ -19,3 +19,5 @@ swslicer = { path = ".", editable = true }
 [tasks]
 start = "python -X utf8 -m swslicer"
 test = "python -m pytest -q"
+build = "pyinstaller packaging/swslicer.spec --noconfirm --clean && python packaging/make_zip.py"
+dist-zip = "python packaging/make_zip.py"
